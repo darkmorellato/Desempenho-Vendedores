@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Desempenho de Vendas - Maio 2026</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+<div class="month-selector">
+                <button class="month-btn prev" id="prevMonth" aria-label="Mês anterior">‹</button>
+                <span class="month-display" id="monthDisplay" aria-live="polite">Maio 2026</span>
+                <button class="month-btn next" id="nextMonth" aria-label="Próximo mês">›</button>
+</div>
+            <div id="nav-buttons" class="nav-buttons" role="navigation" aria-label="Navegação por mês"></div>
+            <h1>Desempenho de Vendas</h1>
+        </header>
+
+        <section class="summary-cards">
+            <div class="card gradient-1">
+                <h3>Total de Colaboradores</h3>
+                <p class="value" id="totalCollaborators">17</p>
+                <p class="value-sub">Equipe completa</p>
+            </div>
+            <div class="card gradient-2">
+                <h3>Total de Vendas</h3>
+                <p class="value" id="totalSales">287</p>
+            </div>
+            <div class="card gradient-3">
+                <h3>Vendedor com Melhor Desempenho</h3>
+                <p class="value" id="topSeller">Polly</p>
+                <p class="value-sub" id="topSellerSub">124% da meta</p>
+            </div>
+        </section>
+
+        <section class="rankings-section">
+            <h2>🏆 Ranking Geral</h2>
+            <table class="ranking-table" aria-label="Ranking geral de vendas">
+                <caption class="sr-only">Ranking de desempenho de vendas por colaborador</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Pos</th>
+                        <th scope="col">Nome</th>
+                        <th scope="col">Loja</th>
+                        <th scope="col">Cargo</th>
+                        <th scope="col">Vendas</th>
+                        <th scope="col">% Meta</th>
+                    </tr>
+                </thead>
+                <tbody id="general-ranking"></tbody>
+            </table>
+        </section>
+
+        <section class="stores-section">
+            <h2>📍 Rankings por Loja</h2>
+            <div class="stores-container" id="stores-container"></div>
+        </section>
+    </div>
+    <canvas id="bg-canvas" aria-hidden="true"></canvas>
+    <script src="canvas.js"></script>
+    <script src="data.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
