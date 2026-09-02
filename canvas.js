@@ -1,87 +1,52 @@
 const canvas = document.getElementById('bg-canvas');
 const ctx = canvas.getContext('2d');
 
-let width, height;
-let shapes = [];
-const shapeCount = 18;
+let width = 0;
+let height = 0;
+let dpr = 1;
+let particles = [];
+const particleCount = 24;
 let animationId = null;
 let isAnimating = true;
 
-const pastelColors = [
-  '255, 181, 232',
-  '178, 141, 255',
-  '175, 248, 216',
-  '255, 201, 222',
-  '145, 172, 203'
-];
-
-class NeubrutalistShape {
-  constructor() {
-    this.init();
+class AmbientParticle {
+  constructor(initial = false) {
+    this.init(initial);
   }
 
-  init() {
-    this.size = 25 + Math.random() * 35;
-    this.x = Math.random() * width;
-    this.y = height + this.size;
-    this.speed = 0.4 + Math.random() * 0.8;
-    this.rotation = Math.random() * Math.PI * 2;
-    this.rotationSpeed = (Math.random() - 0.5) * 0.015;
-    this.opacity = 0.12 + Math.random() * 0.22;
-    this.type = Math.floor(Math.random() * 3);
-    this.color = pastelColors[Math.floor(Math.random() * pastelColors.length)];
+  init(initial = false) {
+    this.size = 1.5 + Math.random() * 2.5;
+    this.x = Math.random() * (width || window.innerWidth);
+    this.y = initial ? Math.random() * (height || window.innerHeight) : (height || window.innerHeight) + 10;
+    this.speed = 0.15 + Math.random() * 0.35;
+    this.opacity = 0.08 + Math.random() * 0.15;
+    this.baseX = this.x;
+    this.driftFactor = (Math.random() - 0.5) * 0.4;
+    this.angle = Math.random() * Math.PI * 2;
   }
 
   update() {
     this.y -= this.speed;
-    this.rotation += this.rotationSpeed;
-    if (this.y < -this.size) {
-      this.init();
+    this.angle += 0.01;
+    this.x = this.baseX + Math.sin(this.angle) * 15 * this.driftFactor;
+
+    if (this.y < -10) {
+      this.init(false);
     }
   }
 
   draw() {
-    ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.rotation);
-
-    ctx.fillStyle = `rgba(${this.color}, ${this.opacity})`;
-    ctx.strokeStyle = `rgba(30, 41, 59, ${this.opacity + 0.15})`;
-    ctx.lineWidth = 2.5;
-
-    if (this.type === 0) {
-      ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
-      ctx.strokeRect(-this.size / 2, -this.size / 2, this.size, this.size);
-    } else if (this.type === 1) {
-      ctx.beginPath();
-      ctx.arc(0, 0, this.size / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (this.type === 2) {
-      ctx.beginPath();
-      const rOuter = this.size / 2;
-      const rInner = this.size / 4.5;
-      for (let i = 0; i < 8; i++) {
-        const angle = (i * Math.PI) / 4;
-        const r = (i % 2 === 0) ? rOuter : rInner;
-        const currX = Math.cos(angle) * r;
-        const currY = Math.sin(angle) * r;
-        if (i === 0) ctx.moveTo(currX, currY);
-        else ctx.lineTo(currX, currY);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(100, 116, 139, ${this.opacity})`;
+    ctx.fill();
   }
 }
 
-function drawGrid() {
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.025)';
+function drawSubtleGrid() {
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
   ctx.lineWidth = 1;
-  const gridSize = 50;
+  const gridSize = 40;
 
   for (let x = 0; x < width; x += gridSize) {
     ctx.beginPath();
@@ -98,11 +63,21 @@ function drawGrid() {
 }
 
 function resize() {
-  width = canvas.width = window.innerWidth;
-  height = canvas.height = window.innerHeight;
-  shapes = [];
-  for (let i = 0; i < shapeCount; i++) {
-    shapes.push(new NeubrutalistShape());
+  dpr = window.devicePixelRatio || 1;
+  width = window.innerWidth;
+  height = window.innerHeight;
+
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+
+  ctx.scale(dpr, dpr);
+
+  if (particles.length === 0) {
+    for (let i = 0; i < particleCount; i++) {
+      particles.push(new AmbientParticle(true));
+    }
   }
 }
 
@@ -115,14 +90,12 @@ function debouncedResize() {
 function animate() {
   if (!isAnimating) return;
 
-  ctx.fillStyle = 'rgba(250, 245, 235, 0.6)';
-  ctx.fillRect(0, 0, width, height);
+  ctx.clearRect(0, 0, width, height);
+  drawSubtleGrid();
 
-  drawGrid();
-
-  shapes.forEach(shape => {
-    shape.update();
-    shape.draw();
+  particles.forEach(p => {
+    p.update();
+    p.draw();
   });
 
   animationId = requestAnimationFrame(animate);

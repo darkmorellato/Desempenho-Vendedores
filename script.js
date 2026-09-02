@@ -1,14 +1,26 @@
 let currentYear = 2026;
-let currentMonth = 5;
+let currentMonth = 7;
+
+const SUFFIXES = ['_K', '_P', '_R'];
+
+function getBaseName(name) {
+  for (const suffix of SUFFIXES) {
+    if (name.endsWith(suffix)) {
+      return name.slice(0, -suffix.length);
+    }
+  }
+  return name;
+}
 
 function getCurrentData() {
   const yearData = salesData[currentYear];
   const monthData = yearData ? yearData[currentMonth] : null;
-  return monthData || { employees: [] };
+  return monthData || { employees: [], storeMetas: {} };
 }
 
 function getMeta(employee) {
-  return employee.isManager ? employee.managerMeta : employee.meta;
+  if (employee.isManager) return employee.managerMeta || employee.meta || 0;
+  return employee.meta || 0;
 }
 
 function getRole(employee) {
@@ -20,7 +32,7 @@ function getRole(employee) {
 function getRoleBadgeClass(employee) {
   if (employee.isManager) return 'badge-manager';
   if (employee.isAdm) return 'badge-adm';
-  return '';
+  return 'badge-seller';
 }
 
 function getPercentage(employee) {
@@ -35,12 +47,51 @@ function getBadgeClass(percentage) {
   return 'low';
 }
 
-function findTopSeller(employees) {
+function getConsolidatedEmployees(employees) {
+  const map = {};
+
+  employees.forEach(emp => {
+    const baseName = getBaseName(emp.name);
+    const meta = getMeta(emp);
+
+    if (!map[baseName]) {
+      map[baseName] = {
+        name: baseName,
+        sales: emp.sales,
+        meta: meta,
+        isManager: Boolean(emp.isManager),
+        isAdm: Boolean(emp.isAdm),
+        managerMeta: emp.isManager ? meta : undefined,
+        stores: [emp.store]
+      };
+    } else {
+      map[baseName].sales += emp.sales;
+      map[baseName].meta += meta;
+      if (emp.isManager) {
+        map[baseName].isManager = true;
+        map[baseName].managerMeta = map[baseName].meta;
+      }
+      if (emp.isAdm) {
+        map[baseName].isAdm = true;
+      }
+      if (!map[baseName].stores.includes(emp.store)) {
+        map[baseName].stores.push(emp.store);
+      }
+    }
+  });
+
+  return Object.values(map).map(emp => ({
+    ...emp,
+    store: emp.stores.join(' / ')
+  }));
+}
+
+function findTopSeller(consolidatedEmployees) {
   let topSeller = null;
   let topPercentage = 0;
 
-  employees.forEach(emp => {
-    if (emp.isManager) return;
+  consolidatedEmployees.forEach(emp => {
+    if (emp.isManager || emp.isAdm) return;
     const pct = parseFloat(getPercentage(emp));
     if (pct > topPercentage) {
       topPercentage = pct;
@@ -51,56 +102,36 @@ function findTopSeller(employees) {
   return topSeller;
 }
 
+function animateNumber(element, target, duration = 400) {
+  if (!element) return;
+  const start = parseInt(element.textContent, 10) || 0;
+  if (isNaN(start) || start === target) {
+    element.textContent = target;
+    return;
+  }
+  const startTime = performance.now();
+
+  function update(currentTime) {
+    const elapsed = currentTime - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    const easeProgress = 1 - Math.pow(1 - progress, 3);
+    const current = Math.round(start + (target - start) * easeProgress);
+    element.textContent = current;
+
+    if (progress < 1) {
+      requestAnimationFrame(update);
+    } else {
+      element.textContent = target;
+    }
+  }
+
+  requestAnimationFrame(update);
+}
+
 function renderGeneralRanking() {
   const monthData = getCurrentData();
-  const allEmployees = [...monthData.employees];
-  const suffixes = ['_K', '_P', '_R'];
-  const vendorMap = {};
-
-  allEmployees.forEach(emp => {
-    let baseName = emp.name;
-    let isMerged = false;
-
-    for (const suffix of suffixes) {
-      if (emp.name.endsWith(suffix)) {
-        baseName = emp.name.slice(0, -suffix.length);
-        isMerged = true;
-        break;
-      }
-    }
-
-    if (isMerged) {
-      if (!vendorMap[baseName]) {
-        vendorMap[baseName] = {
-          name: baseName,
-          sales: emp.sales,
-          meta: emp.meta,
-          store: emp.store,
-          isManager: emp.isManager,
-          isAdm: emp.isAdm
-        };
-      } else {
-        vendorMap[baseName].sales += emp.sales;
-        vendorMap[baseName].meta += emp.meta;
-        if (!vendorMap[baseName].store.includes(emp.store)) {
-          vendorMap[baseName].store += `/${emp.store}`;
-        }
-      }
-    } else {
-      if (vendorMap[emp.name]) {
-        vendorMap[emp.name].sales += emp.sales;
-        vendorMap[emp.name].meta += emp.meta;
-        if (!vendorMap[emp.name].store.includes(emp.store)) {
-          vendorMap[emp.name].store += `/${emp.store}`;
-        }
-      } else {
-        vendorMap[emp.name] = { ...emp };
-      }
-    }
-  });
-
-  const mergedList = Object.values(vendorMap);
-  const sorted = mergedList.sort((a, b) => b.sales - a.sales);
+  const consolidated = getConsolidatedEmployees(monthData.employees);
+  const sorted = consolidated.sort((a, b) => b.sales - a.sales);
   const tbody = document.getElementById('general-ranking');
   tbody.innerHTML = '';
 
@@ -108,13 +139,21 @@ function renderGeneralRanking() {
     const percentage = getPercentage(emp);
     const role = getRole(emp);
     const badgeClass = getRoleBadgeClass(emp);
+    
+    let medal = '';
+    if (index === 0) medal = '<span class="rank-medal" aria-label="1º Lugar">🥇</span>';
+    else if (index === 1) medal = '<span class="rank-medal" aria-label="2º Lugar">🥈</span>';
+    else if (index === 2) medal = '<span class="rank-medal" aria-label="3º Lugar">🥉</span>';
+
     const tr = document.createElement('tr');
+    tr.className = 'ranking-row-anim';
+    tr.style.animationDelay = `${index * 0.03}s`;
     tr.innerHTML = `
-      <td class="position">${index + 1}</td>
-      <td>${emp.name}${badgeClass ? `<span class="${badgeClass}">${role}</span>` : ''}</td>
+      <td class="position"><span class="position-num">${index + 1}</span>${medal}</td>
+      <td><strong>${emp.name}</strong></td>
       <td>${emp.store}</td>
-      <td>${role}</td>
-      <td>${emp.sales}</td>
+      <td><span class="${badgeClass}">${role}</span></td>
+      <td><strong>${emp.sales}</strong></td>
       <td>${percentage}%</td>
     `;
     tbody.appendChild(tr);
@@ -149,36 +188,34 @@ function renderStores() {
 
   storeDataList.sort((a, b) => b.percentageVal - a.percentageVal);
 
+  const logoFiles = {
+    'Honor': 'dompedro.png',
+    'Realme': 'realme.png',
+    'XV Prime': 'prime.png',
+    'Kassouf': 'kassouf.png',
+    'Premium': 'premium.png'
+  };
+
   storeDataList.forEach((storeData, index) => {
     const { storeName, managers, adms, sellers, totalSales, percentageVal } = storeData;
     const storeDiv = document.createElement('div');
-    storeDiv.className = 'store-card';
-    storeDiv.style.animationDelay = `${index * 0.1}s`;
+    storeDiv.className = 'store-card store-card-anim';
+    storeDiv.style.animationDelay = `${index * 0.05}s`;
 
     const percentage = percentageVal.toFixed(0);
 
     let storeClass = 'low';
-    if (percentageVal >= 100) {
-      storeClass = 'high';
-    } else if (percentageVal >= 70) {
-      storeClass = 'medium';
-    }
+    if (percentageVal >= 100) storeClass = 'high';
+    else if (percentageVal >= 70) storeClass = 'medium';
 
     let medal = '';
     if (index === 0) medal = '🥇';
     else if (index === 1) medal = '🥈';
     else if (index === 2) medal = '🥉';
 
-    let medalHtml = medal ? `<div class="store-medal">${medal}</div>` : '';
-
+    const medalHtml = medal ? `<div class="store-medal">${medal}</div>` : '';
     const shortName = storeName.replace('Miplace ', '');
-    const logoFile = {
-      'Honor': 'dompedro.png',
-      'Realme': 'realme.png',
-      'XV Prime': 'prime.png',
-      'Kassouf': 'kassouf.png',
-      'Premium': 'premium.png'
-    }[shortName] || '';
+    const logoFile = logoFiles[shortName] || '';
 
     let html = `
       ${medalHtml}
@@ -193,50 +230,26 @@ function renderStores() {
       </div>
     `;
 
-    if (managers.length > 0) {
-      html += `<h4>Gerente</h4>`;
-      managers.forEach(m => {
-        const pct = getPercentage(m);
+    const renderMemberList = (title, list, itemClass) => {
+      if (!list || list.length === 0) return '';
+      let sectionHtml = `<h4>${title}</h4>`;
+      list.forEach(item => {
+        const pct = getPercentage(item);
         const badge = getBadgeClass(pct);
-        html += `
-          <div class="manager-item">
-            <span class="employee-name">${m.name}</span>
-            <span class="employee-sales">${m.sales} vendas (${pct}%)</span>
+        sectionHtml += `
+          <div class="${itemClass}">
+            <span class="employee-name">${getBaseName(item.name)}</span>
+            <span class="employee-sales">${item.sales} vendas (${pct}%)</span>
           </div>
           <div class="progress-bar"><div class="progress-fill ${badge}" data-width="${Math.min(pct, 100)}%" style="width: 0%"></div></div>
         `;
       });
-    }
+      return sectionHtml;
+    };
 
-    if (adms.length > 0) {
-      html += `<h4>ADM</h4>`;
-      adms.forEach(a => {
-        const pct = getPercentage(a);
-        const badge = getBadgeClass(pct);
-        html += `
-          <div class="adm-item">
-            <span class="employee-name">${a.name}</span>
-            <span class="employee-sales">${a.sales} vendas (${pct}%)</span>
-          </div>
-          <div class="progress-bar"><div class="progress-fill ${badge}" data-width="${Math.min(pct, 100)}%" style="width: 0%"></div></div>
-        `;
-      });
-    }
-
-    if (sellers.length > 0) {
-      html += `<h4>Vendedores</h4>`;
-      sellers.forEach(s => {
-        const pct = getPercentage(s);
-        const badge = getBadgeClass(pct);
-        html += `
-          <div class="seller-item">
-            <span class="employee-name">${s.name}</span>
-            <span class="employee-sales">${s.sales} vendas (${pct}%)</span>
-          </div>
-          <div class="progress-bar"><div class="progress-fill ${badge}" data-width="${Math.min(pct, 100)}%" style="width: 0%"></div></div>
-        `;
-      });
-    }
+    html += renderMemberList('Gerente', managers, 'manager-item');
+    html += renderMemberList('ADM', adms, 'adm-item');
+    html += renderMemberList('Vendedores', sellers, 'seller-item');
 
     storeDiv.innerHTML = html;
     container.appendChild(storeDiv);
@@ -246,53 +259,46 @@ function renderStores() {
     container.querySelectorAll('.progress-fill').forEach(fill => {
       fill.style.width = fill.getAttribute('data-width');
     });
-  }, 100);
+  }, 40);
 }
 
 function updateUI() {
   const monthData = getCurrentData();
   const monthNames = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
-  document.getElementById('monthDisplay').textContent = `${monthNames[currentMonth]} ${currentYear}`;
-  updateMonthButtons();
-  document.title = `Desempenho de Vendas - ${monthNames[currentMonth]} ${currentYear}`;
+  const monthDisplayEl = document.getElementById('monthDisplay');
+  if (monthDisplayEl) {
+    monthDisplayEl.textContent = `${monthNames[currentMonth]} ${currentYear}`;
+    monthDisplayEl.classList.remove('month-anim');
+    void monthDisplayEl.offsetWidth;
+    monthDisplayEl.classList.add('month-anim');
+  }
 
-  const suffixes = ['_K', '_P', '_R'];
-  const uniqueCollab = new Set();
-  monthData.employees.forEach(emp => {
-    let name = emp.name;
-    for (const suffix of suffixes) {
-      if (name.endsWith(suffix)) {
-        name = name.slice(0, -suffix.length);
-        break;
-      }
-    }
-    uniqueCollab.add(name);
-  });
-  document.getElementById('totalCollaborators').textContent = uniqueCollab.size;
+  updateMonthButtons();
+  document.title = `Dashboard de Vendas - ${monthNames[currentMonth]} ${currentYear}`;
+
+  const consolidated = getConsolidatedEmployees(monthData.employees);
+  const totalCollabEl = document.getElementById('totalCollaborators');
+  animateNumber(totalCollabEl, consolidated.length, 350);
 
   const totalSales = monthData.employees.reduce((sum, emp) => sum + emp.sales, 0);
-  document.getElementById('totalSales').textContent = totalSales;
+  const totalSalesEl = document.getElementById('totalSales');
+  animateNumber(totalSalesEl, totalSales, 450);
 
-  const topSeller = findTopSeller(monthData.employees);
+  const topSeller = findTopSeller(consolidated);
   const topSellerEl = document.getElementById('topSeller');
   const topSellerSubEl = document.getElementById('topSellerSub');
 
   if (topSeller) {
-    let displayName = topSeller.name;
-    for (const suffix of suffixes) {
-      if (displayName.endsWith(suffix)) {
-        displayName = displayName.slice(0, -suffix.length);
-        break;
-      }
-    }
-    topSellerEl.textContent = displayName;
+    topSellerEl.textContent = topSeller.name;
     topSellerSubEl.textContent = `${getPercentage(topSeller)}% da meta`;
-    topSellerEl.classList.add('firework-highlight');
+    topSellerEl.classList.remove('pop-anim');
+    void topSellerEl.offsetWidth;
+    topSellerEl.classList.add('pop-anim');
   } else {
     topSellerEl.textContent = '-';
     topSellerSubEl.textContent = '';
-    topSellerEl.classList.remove('firework-highlight');
+    topSellerEl.classList.remove('pop-anim');
   }
 
   renderGeneralRanking();
@@ -334,8 +340,13 @@ function updateMonthButtons() {
   const prevBtn = document.getElementById('prevMonth');
   const nextBtn = document.getElementById('nextMonth');
 
-  prevBtn.disabled = currentIndex <= 0;
-  nextBtn.disabled = currentIndex >= months.length - 1;
+  if (prevBtn) prevBtn.disabled = currentIndex <= 0;
+  if (nextBtn) nextBtn.disabled = currentIndex >= months.length - 1;
+
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    const monthVal = Number(btn.dataset.month);
+    btn.classList.toggle('active', monthVal === currentMonth);
+  });
 }
 
 function setupMonthButtons() {
@@ -348,25 +359,35 @@ function setupMonthButtons() {
   if (!nav) return;
   nav.innerHTML = '';
 
-  months.forEach((m, idx) => {
+  months.forEach(m => {
     const btn = document.createElement('button');
     btn.className = 'nav-btn';
+    btn.dataset.month = m;
     if (m === currentMonth) btn.classList.add('active');
     btn.textContent = monthNames[m].substring(0, 3).toUpperCase();
     btn.title = monthNames[m];
+    btn.setAttribute('aria-label', `Visualizar dados de ${monthNames[m]} de ${currentYear}`);
     btn.addEventListener('click', () => goToMonth(m));
     nav.appendChild(btn);
   });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('prevMonth').addEventListener('click', () => changeMonth('prev'));
-  document.getElementById('nextMonth').addEventListener('click', () => changeMonth('next'));
+  document.getElementById('prevMonth')?.addEventListener('click', () => changeMonth('prev'));
+  document.getElementById('nextMonth')?.addEventListener('click', () => changeMonth('next'));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'ArrowLeft') changeMonth('prev');
+    if (e.key === 'ArrowRight') changeMonth('next');
+  });
+
   const yearData = salesData[currentYear];
   if (yearData) {
     const months = Object.keys(yearData).map(Number).sort((a, b) => a - b);
     currentMonth = months[months.length - 1];
   }
-  updateUI();
+
   setupMonthButtons();
+  updateUI();
 });
