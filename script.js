@@ -1,6 +1,6 @@
 let currentYear = 2026;
-let currentMonth = 7;
 
+const MONTH_NAMES = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const SUFFIXES = ['_K', '_P', '_R'];
 
 function getBaseName(name) {
@@ -11,6 +11,19 @@ function getBaseName(name) {
   }
   return name;
 }
+
+function getAvailableMonths() {
+  const yearData = salesData[currentYear];
+  if (!yearData) return [];
+  return Object.keys(yearData).map(Number).sort((a, b) => a - b);
+}
+
+function getLatestMonth() {
+  const months = getAvailableMonths();
+  return months.length ? months[months.length - 1] : 1;
+}
+
+let currentMonth = getLatestMonth();
 
 function getCurrentData() {
   const yearData = salesData[currentYear];
@@ -37,8 +50,12 @@ function getRoleBadgeClass(employee) {
 
 function getPercentage(employee) {
   const meta = getMeta(employee);
-  if (!meta || meta === 0) return '0.0';
-  return ((employee.sales / meta) * 100).toFixed(1);
+  if (!meta) return 0;
+  return (employee.sales / meta) * 100;
+}
+
+function formatPct(value) {
+  return value.toFixed(1);
 }
 
 function getBadgeClass(percentage) {
@@ -92,7 +109,7 @@ function findTopSeller(consolidatedEmployees) {
 
   consolidatedEmployees.forEach(emp => {
     if (emp.isManager || emp.isAdm) return;
-    const pct = parseFloat(getPercentage(emp));
+    const pct = getPercentage(emp);
     if (pct > topPercentage) {
       topPercentage = pct;
       topSeller = emp;
@@ -102,10 +119,20 @@ function findTopSeller(consolidatedEmployees) {
   return topSeller;
 }
 
+const numberAnimations = new WeakMap();
+
 function animateNumber(element, target, duration = 400) {
   if (!element) return;
-  const start = parseInt(element.textContent, 10) || 0;
-  if (isNaN(start) || start === target) {
+
+  const pendingFrame = numberAnimations.get(element);
+  if (pendingFrame !== undefined) {
+    cancelAnimationFrame(pendingFrame);
+    numberAnimations.delete(element);
+  }
+
+  const parsed = Number.parseInt(element.textContent, 10);
+  const start = Number.isNaN(parsed) ? 0 : parsed;
+  if (start === target) {
     element.textContent = target;
     return;
   }
@@ -119,49 +146,48 @@ function animateNumber(element, target, duration = 400) {
     element.textContent = current;
 
     if (progress < 1) {
-      requestAnimationFrame(update);
+      numberAnimations.set(element, requestAnimationFrame(update));
     } else {
       element.textContent = target;
+      numberAnimations.delete(element);
     }
   }
 
-  requestAnimationFrame(update);
+  numberAnimations.set(element, requestAnimationFrame(update));
 }
 
-function renderGeneralRanking() {
-  const monthData = getCurrentData();
-  const consolidated = getConsolidatedEmployees(monthData.employees);
-  const sorted = consolidated.sort((a, b) => b.sales - a.sales);
+function renderGeneralRanking(consolidated) {
+  const sorted = [...consolidated].sort((a, b) => b.sales - a.sales);
   const tbody = document.getElementById('general-ranking');
-  tbody.innerHTML = '';
 
-  sorted.forEach((emp, index) => {
-    const percentage = getPercentage(emp);
+  const rows = sorted.map((emp, index) => {
+    const percentage = formatPct(getPercentage(emp));
     const role = getRole(emp);
     const badgeClass = getRoleBadgeClass(emp);
-    
+
     let medal = '';
     if (index === 0) medal = '<span class="rank-medal" aria-label="1º Lugar">🥇</span>';
     else if (index === 1) medal = '<span class="rank-medal" aria-label="2º Lugar">🥈</span>';
     else if (index === 2) medal = '<span class="rank-medal" aria-label="3º Lugar">🥉</span>';
 
-    const tr = document.createElement('tr');
-    tr.className = 'ranking-row-anim';
-    tr.style.animationDelay = `${index * 0.03}s`;
-    tr.innerHTML = `
-      <td class="position"><span class="position-num">${index + 1}</span>${medal}</td>
-      <td><strong>${emp.name}</strong></td>
-      <td>${emp.store}</td>
-      <td><span class="${badgeClass}">${role}</span></td>
-      <td><strong>${emp.sales}</strong></td>
-      <td>${percentage}%</td>
+    return `
+      <tr class="ranking-row-anim" style="animation-delay: ${index * 0.03}s">
+        <td class="position"><span class="position-num">${index + 1}</span>${medal}</td>
+        <td><strong>${emp.name}</strong></td>
+        <td>${emp.store}</td>
+        <td><span class="${badgeClass}">${role}</span></td>
+        <td><strong>${emp.sales}</strong></td>
+        <td>${percentage}%</td>
+      </tr>
     `;
-    tbody.appendChild(tr);
   });
+
+  tbody.innerHTML = rows.join('');
 }
 
-function renderStores() {
-  const monthData = getCurrentData();
+let progressTimeoutId = null;
+
+function renderStores(monthData) {
   const stores = {};
   const storeMetas = monthData.storeMetas || {};
 
@@ -171,7 +197,6 @@ function renderStores() {
   });
 
   const container = document.getElementById('stores-container');
-  container.innerHTML = '';
 
   const storeDataList = [];
   for (const [storeName, employees] of Object.entries(stores)) {
@@ -183,7 +208,7 @@ function renderStores() {
     const storeMeta = storeMetas[storeName] || employees.reduce((sum, emp) => sum + getMeta(emp), 0);
     const percentageVal = storeMeta > 0 ? (totalSales / storeMeta) * 100 : 0;
 
-    storeDataList.push({ storeName, employees, managers, adms, sellers, totalSales, storeMeta, percentageVal });
+    storeDataList.push({ storeName, managers, adms, sellers, totalSales, storeMeta, percentageVal });
   }
 
   storeDataList.sort((a, b) => b.percentageVal - a.percentageVal);
@@ -196,11 +221,8 @@ function renderStores() {
     'Premium': 'premium.png'
   };
 
-  storeDataList.forEach((storeData, index) => {
+  const cards = storeDataList.map((storeData, index) => {
     const { storeName, managers, adms, sellers, totalSales, percentageVal } = storeData;
-    const storeDiv = document.createElement('div');
-    storeDiv.className = 'store-card store-card-anim';
-    storeDiv.style.animationDelay = `${index * 0.05}s`;
 
     const percentage = percentageVal.toFixed(0);
 
@@ -222,7 +244,7 @@ function renderStores() {
       <div class="store-name">
         <div style="display: flex; align-items: center;">
           <div class="store-logo" style="background: none; overflow: hidden; display: flex; align-items: center; justify-content: center;">
-            <img src="Img/${logoFile}" alt="${storeName}" style="width: 100%; height: 100%; object-fit: cover;">
+            <img src="Img/${logoFile}" alt="${storeName}" width="36" height="36" style="width: 100%; height: 100%; object-fit: cover;">
           </div>
           <span class="store-name-text">${storeName}</span>
         </div>
@@ -239,7 +261,7 @@ function renderStores() {
         sectionHtml += `
           <div class="${itemClass}">
             <span class="employee-name">${getBaseName(item.name)}</span>
-            <span class="employee-sales">${item.sales} vendas (${pct}%)</span>
+            <span class="employee-sales">${item.sales} vendas (${formatPct(pct)}%)</span>
           </div>
           <div class="progress-bar"><div class="progress-fill ${badge}" data-width="${Math.min(pct, 100)}%" style="width: 0%"></div></div>
         `;
@@ -251,11 +273,14 @@ function renderStores() {
     html += renderMemberList('ADM', adms, 'adm-item');
     html += renderMemberList('Vendedores', sellers, 'seller-item');
 
-    storeDiv.innerHTML = html;
-    container.appendChild(storeDiv);
+    return `<div class="store-card store-card-anim" style="animation-delay: ${index * 0.05}s">${html}</div>`;
   });
 
-  setTimeout(() => {
+  container.innerHTML = cards.join('');
+
+  if (progressTimeoutId) clearTimeout(progressTimeoutId);
+  progressTimeoutId = setTimeout(() => {
+    progressTimeoutId = null;
     container.querySelectorAll('.progress-fill').forEach(fill => {
       fill.style.width = fill.getAttribute('data-width');
     });
@@ -264,18 +289,17 @@ function renderStores() {
 
 function updateUI() {
   const monthData = getCurrentData();
-  const monthNames = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
   const monthDisplayEl = document.getElementById('monthDisplay');
   if (monthDisplayEl) {
-    monthDisplayEl.textContent = `${monthNames[currentMonth]} ${currentYear}`;
+    monthDisplayEl.textContent = `${MONTH_NAMES[currentMonth]} ${currentYear}`;
     monthDisplayEl.classList.remove('month-anim');
     void monthDisplayEl.offsetWidth;
     monthDisplayEl.classList.add('month-anim');
   }
 
   updateMonthButtons();
-  document.title = `Dashboard de Vendas - ${monthNames[currentMonth]} ${currentYear}`;
+  document.title = `Dashboard de Vendas - ${MONTH_NAMES[currentMonth]} ${currentYear}`;
 
   const consolidated = getConsolidatedEmployees(monthData.employees);
   const totalCollabEl = document.getElementById('totalCollaborators');
@@ -291,7 +315,7 @@ function updateUI() {
 
   if (topSeller) {
     topSellerEl.textContent = topSeller.name;
-    topSellerSubEl.textContent = `${getPercentage(topSeller)}% da meta`;
+    topSellerSubEl.textContent = `${formatPct(getPercentage(topSeller))}% da meta`;
     topSellerEl.classList.remove('pop-anim');
     void topSellerEl.offsetWidth;
     topSellerEl.classList.add('pop-anim');
@@ -301,14 +325,13 @@ function updateUI() {
     topSellerEl.classList.remove('pop-anim');
   }
 
-  renderGeneralRanking();
-  renderStores();
+  renderGeneralRanking(consolidated);
+  renderStores(monthData);
 }
 
 function changeMonth(direction) {
-  const yearData = salesData[currentYear];
-  if (!yearData) return;
-  const months = Object.keys(yearData).map(Number).sort((a, b) => a - b);
+  const months = getAvailableMonths();
+  if (!months.length) return;
   const currentIndex = months.indexOf(currentMonth);
 
   let newMonth = currentMonth;
@@ -332,9 +355,8 @@ function goToMonth(monthNum) {
 }
 
 function updateMonthButtons() {
-  const yearData = salesData[currentYear];
-  if (!yearData) return;
-  const months = Object.keys(yearData).map(Number).sort((a, b) => a - b);
+  const months = getAvailableMonths();
+  if (!months.length) return;
   const currentIndex = months.indexOf(currentMonth);
 
   const prevBtn = document.getElementById('prevMonth');
@@ -350,26 +372,28 @@ function updateMonthButtons() {
 }
 
 function setupMonthButtons() {
-  const yearData = salesData[currentYear];
-  if (!yearData) return;
-  const months = Object.keys(yearData).map(Number).sort((a, b) => a - b);
-  const monthNames = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const months = getAvailableMonths();
+  if (!months.length) return;
 
   const nav = document.getElementById('nav-buttons');
   if (!nav) return;
   nav.innerHTML = '';
+
+  const fragment = document.createDocumentFragment();
 
   months.forEach(m => {
     const btn = document.createElement('button');
     btn.className = 'nav-btn';
     btn.dataset.month = m;
     if (m === currentMonth) btn.classList.add('active');
-    btn.textContent = monthNames[m].substring(0, 3).toUpperCase();
-    btn.title = monthNames[m];
-    btn.setAttribute('aria-label', `Visualizar dados de ${monthNames[m]} de ${currentYear}`);
+    btn.textContent = MONTH_NAMES[m].substring(0, 3).toUpperCase();
+    btn.title = MONTH_NAMES[m];
+    btn.setAttribute('aria-label', `Visualizar dados de ${MONTH_NAMES[m]} de ${currentYear}`);
     btn.addEventListener('click', () => goToMonth(m));
-    nav.appendChild(btn);
+    fragment.appendChild(btn);
   });
+
+  nav.appendChild(fragment);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -381,12 +405,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'ArrowLeft') changeMonth('prev');
     if (e.key === 'ArrowRight') changeMonth('next');
   });
-
-  const yearData = salesData[currentYear];
-  if (yearData) {
-    const months = Object.keys(yearData).map(Number).sort((a, b) => a - b);
-    currentMonth = months[months.length - 1];
-  }
 
   setupMonthButtons();
   updateUI();
