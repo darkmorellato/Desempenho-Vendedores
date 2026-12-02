@@ -233,7 +233,7 @@ const salesData = {
                 { name: "Isa", store: "Miplace Honor", sales: 43, isManager: false, meta: 45 },
                 { name: "Ana", store: "Miplace Honor", sales: 58, isManager: false, meta: 45 },
                 { name: "Sabrina", store: "Miplace Premium", sales: 9, isManager: true, managerMeta: 70 },
-                { name: "Giovane", store: "Miplace Premium", sales: 40, isManager: true, managerMeta: 70 },
+                { name: "Giovane", store: "Miplace Premium", sales: 40, isManager: false, meta: 30 },
                 { name: "Bianca", store: "Miplace Premium", sales: 48, isManager: false, meta: 30 },
                 { name: "Dark", store: "Miplace Realme", sales: 3, isAdm: true, meta: 30 },
                 { name: "Fabi", store: "Miplace Realme", sales: 3, isManager: true, managerMeta: 65 },
