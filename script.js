@@ -278,6 +278,10 @@ function renderStores(monthData) {
 
   container.innerHTML = cards.join('');
 
+  const activeStoreCount = storeDataList.length;
+  const activeStoreLabel = activeStoreCount === 1 ? 'loja ativa' : 'lojas ativas';
+  document.getElementById('activeStoreCount').textContent = `${activeStoreCount} ${activeStoreLabel}`;
+
   if (progressTimeoutId) clearTimeout(progressTimeoutId);
   progressTimeoutId = setTimeout(() => {
     progressTimeoutId = null;
